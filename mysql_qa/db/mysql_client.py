@@ -145,12 +145,8 @@ MySQLClient = MysqlClient
 
 if __name__ == '__main__':
     mysql_client = MysqlClient()
-    # mysql_client.create_table()
-    # mysql_client.insert_data(
-    #     '/Users/itheima/Documents/黑马/讲课/就业班/edu-rag/南京1期/学生端/04-代码/00001.项目代码_课上/integrated_qa_system/mysql_qa/data/JP学科知识问答.csv')
-
-    # questions = mysql_client.fetch_questions()
-    # print(questions)
-
-    answer = mysql_client.fetch_answer("关联子查询的执行顺序是什么")
-    print(answer)
+    try:
+        answer = mysql_client.fetch_answer("关联子查询的执行顺序是什么")
+        print(answer)
+    finally:
+        mysql_client.close()

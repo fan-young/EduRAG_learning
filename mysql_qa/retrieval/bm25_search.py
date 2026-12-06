@@ -92,6 +92,14 @@ class BM25Search:
         if cached_answer is not None:
             return cached_answer, False
 
+        # 完全相同的问题应直接命中，避免小语料库中 BM25 的 IDF/softmax
+        # 把精确匹配分数压低，反而错误地回退到 RAG。
+        if query in self.original_questions:
+            answer = self.mysql_client.fetch_answer(query)
+            if answer:
+                self.redis_client.set_answer(query, answer)
+                return answer, False
+
         if self.bm25 is None:
             logger.warning("BM25模型尚未加载，查询转交RAG")
             return None, True

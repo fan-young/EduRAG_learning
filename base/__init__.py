@@ -2,5 +2,14 @@
 
 from base.config import Config, config
 from base.logger import logger, setup_logger
+from base.scipy_compat import enable_scipy_propack_compat
 
-__all__ = ["Config", "config", "logger", "setup_logger"]
+enable_scipy_propack_compat()
+
+__all__ = [
+    "Config",
+    "config",
+    "logger",
+    "setup_logger",
+    "enable_scipy_propack_compat",
+]

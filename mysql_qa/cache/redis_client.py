@@ -30,7 +30,7 @@ class RedisClient:
             if value is None:
                 return None
             result = json.loads(value)
-            logger.info(f"获取数据成功！value: {key}, result: {result}")
+            logger.info("Redis读取数据成功: %s", key)
             return result
         except (RedisError, TypeError, json.JSONDecodeError) as exc:
             logger.error("Redis获取数据失败: %s", exc)
@@ -51,7 +51,7 @@ class RedisClient:
             value = self.redis.get(key)
             if value is None:
                 return None
-            logger.info(f"获取数据成功！value: {key}, result: {value}")
+            logger.info("Redis读取答案成功: %s", key)
             return value
         except RedisError as exc:
             logger.error("Redis获取答案失败: %s", exc)

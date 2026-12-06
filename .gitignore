@@ -1,2 +1,26 @@
+# 本地配置
 /config.ini
-/logs
+/.env
+
+# 日志
+/logs/
+*.log
+
+# 本地运行数据与模型权重
+/.runtime/
+/.cache/
+/rag_qa/models/
+/bert_logs/
+/bert_results/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+# 如果不共享 VS Code 配置，再启用下一行
+# .vscode/
