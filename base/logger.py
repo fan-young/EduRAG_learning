@@ -26,7 +26,7 @@ from base.config import config
 def setup_logger(logger_name, logger_file=None):
     logger_file = logger_file or config.LOG_FILE
     # 1. 确保日志目录存在，不存在创建
-    # logger_file 是日志的文件名，所以我们先取到它所在的目录 os.path.pathj
+    # logger_file 是日志的文件名，所以我们先取到它所在的目录 os.path.path.dirname(os.path.abspath(logger_file))
     dirname = os.path.dirname(os.path.abspath(logger_file))
     os.makedirs(dirname, exist_ok=True)
     # 2. 创建日志记录器: Logger
