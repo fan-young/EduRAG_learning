@@ -9,16 +9,16 @@
 # BGE-M3模型介绍: 是一款超全能的文本'翻译器' + '搜索引擎', 能把文字转成词向量, 帮计算机快速理解和检索信息.
 
 
-from base.scipy_compat import enable_scipy_propack_compat
-
-enable_scipy_propack_compat()
-
 # 模型设备相关: 判断GPU是否可用, 为模型选择运行设备.
 import torch.cuda
+# 导入 BGE-M3 嵌入函数，用于生成文档和查询的向量表示
+from milvus_model.hybrid import BGEM3EmbeddingFunction
 # 导入 Milvus 相关类，用于操作向量数据库, 例如: 客户端, 数据类型, 检索请求, 排序器
 from pymilvus import MilvusClient, DataType, AnnSearchRequest, WeightedRanker
 # 导入 Document 类，用于创建文档对象, 即: 统一文档数据格式(含内容 + 元数据)
 from langchain_core.documents import Document
+# 导入 CrossEncoder，用于重排序和 NLI 判断 -> 优化检索结果的相关性排序.
+from sentence_transformers import CrossEncoder
 # 导入 hashlib 模块，用于生成唯一 ID 的哈希值 -> 作为Milvus的主键.
 import hashlib
 import sys, os
@@ -41,25 +41,18 @@ project_root = os.path.dirname(rag_qa_path)
 # 4. 将项目根目录加入系统路径, 确保跨目录导入自定义模块(例如: config, logger)...
 sys.path.insert(0, project_root)
 
-from base.config import Config
+from base.config import config
 from base.logger import logger
-
-
-# todo 2.初始化全局配置 -> 实例化配置对象.
-conf = Config()
 
 # todo 3.定义VectorStore类: 封装向量库的核心操作 -> 集合管理, 文档入库, 混合检索, 结果处理.
 class VectorStore:
     # todo 3.1 初始化方法 -> 配置向量库连接, 加载模型, 初始化客户端.
     def __init__(
         self,
-        collection_name=conf.MILVUS_COLLECTION_NAME,        # Milvus集合名 -> 类似于SQL的表名, 这里我们叫: edurag_final
-        host=conf.MILVUS_HOST,                              # Milvus主机地址
-        port=conf.MILVUS_PORT,                              # Milvus端口
-        database=conf.MILVUS_DATABASE_NAME,                 # Milvus数据库名
-        client=None,
-        embedding_function=None,
-        reranker=None,
+        collection_name=config.MILVUS_COLLECTION_NAME,        # Milvus集合名 -> 类似于SQL的表名, 这里我们叫: edurag_final
+        host=config.MILVUS_HOST,                              # Milvus主机地址
+        port=config.MILVUS_PORT,                              # Milvus端口
+        database=config.MILVUS_DATABASE_NAME                  # Milvus数据库名
     ):
         # 1. 存储Milvus的核心设置.
         self.collection_name = collection_name
@@ -71,20 +64,7 @@ class VectorStore:
         self.logger = logger
 
         # 3. (扩展)选择模型运行设备 -> 优先使用GPU, 无GPU则用CPU
-        requested_device = conf.MODEL_DEVICE
-        if requested_device == "auto":
-            if torch.cuda.is_available():
-                self.device = "cuda"
-            elif torch.backends.mps.is_available():
-                self.device = "mps"
-            else:
-                self.device = "cpu"
-        elif requested_device == "cuda" and not torch.cuda.is_available():
-            raise RuntimeError("配置了 CUDA，但当前环境没有可用的 NVIDIA GPU")
-        elif requested_device == "mps" and not torch.backends.mps.is_available():
-            raise RuntimeError("配置了 MPS，但当前环境不支持 Apple GPU 加速")
-        else:
-            self.device = requested_device
+        self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
         self.logger.info(f'使用设备: {self.device}')
 
         # 4. 初始化BGE-Reranker重排序模型 -> 优化检索结果相关性排序.
@@ -93,31 +73,16 @@ class VectorStore:
         # print(f'reranker_path: {reranker_path}')
 
         # 4.2 加载模型 -> 指定运行设备,  模型用于计算'查询-文档'的相关性得分.
-        if not os.path.isdir(reranker_path):
-            raise FileNotFoundError(f"重排序模型不存在: {reranker_path}")
-        if reranker is None:
-            from sentence_transformers import CrossEncoder
-
-            self.reranker = CrossEncoder(reranker_path, device=self.device)
-        else:
-            self.reranker = reranker
+        self.reranker = CrossEncoder(reranker_path, device=self.device)
 
         # 5. 初始化BGE-M3模型 -> 用于生成文档和查询的向量表示.
         # 5.1 拼接模型文件的本地路径. 即: rag_qa/models/bge-m3
         m3_path = os.path.join(rag_qa_path, 'models', 'bge-m3')
         # 5.2 加载模型 -> 模型用于生成文档和查询的向量表示.
-        if not os.path.isdir(m3_path):
-            raise FileNotFoundError(f"嵌入模型不存在: {m3_path}")
-        if embedding_function is None:
-            from milvus_model.hybrid import BGEM3EmbeddingFunction
-
-            self.embedding_function = BGEM3EmbeddingFunction(
-                model_name=m3_path,
-                use_fp16=(self.device == 'cuda'),
-                device=self.device,
-            )
-        else:
-            self.embedding_function = embedding_function
+        self.embedding_function = BGEM3EmbeddingFunction(
+            model_name_or_path=m3_path,         # 模型本地路径
+            use_fp16=(self.device == 'cuda'),   # GPU时启用半精度计算(减少内存占用, 提升速度), CPU时禁用
+            device=self.device)
 
         # 6. 获取BGE-M3稠密向量的维度: 固定输出1024维稠密向量.
         self.dense_dim = self.embedding_function.dim['dense']
@@ -125,15 +90,7 @@ class VectorStore:
 
         # 7. 初始化Milvus客户端, 建立: Milvus向量库连接.
         # uri格式: http://主机地址:端口号, db_name 指定要连接的数据库.
-        if client is None:
-            uri = f"http://{self.host}:{self.port}"
-            self.client = MilvusClient(uri=uri)
-            if self.database not in self.client.list_databases():
-                self.client.create_database(self.database)
-                logger.info(f"已创建 Milvus 数据库 {self.database}")
-            self.client.use_database(self.database)
-        else:
-            self.client = client
+        self.client = MilvusClient(uri=f"http://{self.host}:{self.port}", db_name=self.database)
 
         # 8. 调用'私有'方法 -> 创建新集合(若不存在) 或 加载已有集合(若存在)
         self._create_or_load_collection()
@@ -198,9 +155,6 @@ class VectorStore:
 
     # todo 3.3 定义函数 -> 将文档(子块) 转换为 向量并插入Milvus
     def add_documents(self, documents):
-        if not documents:
-            logger.info("没有需要写入 Milvus 的文档")
-            return 0
         # 1. 提取所有文档内容列表.
         texts = [doc.page_content for doc in documents]     # 格式: ['文档1内容', '文档2内容', '文档3内容']
 
@@ -232,7 +186,7 @@ class VectorStore:
 
             # 4.2.3 组装稀疏向量字典, 将索引 和 权重配对.
             for idx, value in zip(indics, values):      # {10:0.8, 25:0.5, 50:0.3...}
-                sparse_vector[int(idx)] = float(value)
+                sparse_vector[idx] = value
                 # print(f'稀疏向量字典: {sparse_vector}, 稀疏向量字典长度: {len(sparse_vector)}')
 
                 # 扩展: 查看稠密向量及维度.
@@ -254,15 +208,12 @@ class VectorStore:
         if data:
             # 使用upsert操作: 相同ID则更新, 不存在则插入(避免重复)
             self.client.upsert(collection_name=self.collection_name, data=data)
-            # 等待数据落盘，确保容器重启后仍可立即查询。
-            self.client.flush(collection_name=self.collection_name)
             # 记录日志
             logger.info(f'已插入/更新 {len(data)} 条数据到集合 {self.collection_name}')
-        return len(data)
 
 
     # todo 3.4 定义函数 -> 混合检索(稠密 + 稀疏)  + 重排序, 返回精准父文档.
-    def hybrid_search_with_rerank(self, query, k=conf.RETRIEVAL_K, source_filter=None):
+    def hybrid_search_with_rerank(self, query, k=config.RETRIEVAL_K, source_filter=None):
         """
         该函数用于执行: 混合检索(稠密 + 稀疏向量) + 结果重排序, 返回精准父文档
         :param query: 用户查询文本, 例如: 'AI学科的课程内容是什么'
@@ -285,14 +236,10 @@ class VectorStore:
         values = row.data               # 权重列表
         # 3.4 将索引和值配对，填充稀疏向量字典
         for idx, value in zip(indices, values):
-            sparse_query_vector[int(idx)] = float(value)
+            sparse_query_vector[idx] = value
 
         # 4. 构建检索过滤表达式: 按学科过滤 -> 若source_filter存在.
-        if source_filter:
-            escaped_source = str(source_filter).replace("\\", "\\\\").replace('"', '\\"')
-            filter_expr = f'source == "{escaped_source}"'
-        else:
-            filter_expr = ""
+        filter_expr = f"source == '{source_filter}'" if source_filter else ""
         # print(f'filter_expr: {filter_expr}')
 
         # 5. 构建稠密向量检索请求: 定义稠密向量的检索参数.
@@ -337,7 +284,7 @@ class VectorStore:
 
         # 11. 重排序逻辑: 父文档数量<2时跳过排序(无需优化) -> 直接返回.
         if len(parent_docs) < 2:
-            return parent_docs[:conf.CANDIDATE_M]
+            return parent_docs[:config.CANDIDATE_M]
 
         # 12. 父文档数量 >= 2时, 执行重排序, 提升相关性.
         if parent_docs:
@@ -347,18 +294,13 @@ class VectorStore:
             scores = self.reranker.predict(pairs)
             # print(f'相关得分: {scores}')
             # 12.3 按得分降序排序 -> 将得分与父文档配对, 按得分从高到低排序.
-            ranked_parent_docs = [
-                doc
-                for _, doc in sorted(
-                    zip(scores, parent_docs), key=lambda item: float(item[0]), reverse=True
-                )
-            ]
+            ranked_parent_docs = [doc for _, doc in sorted(zip(scores, parent_docs), reverse=True)]
         else:
             # 12.4 若父文档列表为空, 返回空列表.
             ranked_parent_docs = []
 
         # 13. 返回重排序后的父文档列表 -> Top-M个父文档
-        return ranked_parent_docs[:conf.CANDIDATE_M]
+        return ranked_parent_docs[:config.CANDIDATE_M]
 
 
 

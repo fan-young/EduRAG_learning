@@ -3,16 +3,16 @@
 # 导包
 import os       # 文件操作
 from langchain_community.document_loaders import TextLoader     # 加载纯文本文件(.txt)用的工具
+from langchain_community.document_loaders.markdown import UnstructuredMarkdownLoader    # 加载(.md)文件的工具, 保留标题,列表等结构化信息
 from langchain_text_splitters import MarkdownTextSplitter       # 针对 .md文档的文本分割器.
 from datetime import datetime               # 用于记录文档加载/处理时间.
 from rag_qa.edu_text_spliter import ChineseRecursiveTextSplitter        # 适配中文教育文本层级结构
+from rag_qa.edu_text_spliter import AliTextSplitter                     # 阿里中文优化(教育场景专用文本分割器)
 from rag_qa.edu_document_loaders import OCRPDFLoader, OCRDOCLoader, OCRPPTLoader, OCRIMGLoader  # 教育场景专用文档加载器(支持OCR, 处理扫描版课件, 图片文字等.)
-from base.config import Config      # 配置类
+from base.config import config      # 配置类
 from base.logger import logger      # 日志类
 
 # todo 1. 定义配置类 -> 获取配置参数.
-# 1. 创建配置实例.
-conf = Config()
 # 2. 定义支持的文件类型及其对应的加载器字典
 document_loaders = {
     # 文本文件使用 TextLoader
@@ -29,9 +29,8 @@ document_loaders = {
     ".jpg": OCRIMGLoader,
     # PNG 文件使用 OCRIMGLoader
     ".png": OCRIMGLoader,
-    # Markdown 本质上是 UTF-8 文本。使用 TextLoader 可以保留 Markdown
-    # 标记，并避免 UnstructuredMarkdownLoader 首次运行时联网下载 NLTK 数据。
-    ".md": TextLoader
+    # Markdown 文件使用 UnstructuredMarkdownLoader
+    ".md": UnstructuredMarkdownLoader
 }
 
 # todo 2. 核心加载函数模块 -> 从指定目录递归加载所有支持类型文件, 添加原数据并返回文档列表.
@@ -48,9 +47,7 @@ def load_documents_from_directory(directory_path):
     # 3. 从目录名提取 '学科类别'原数据, 例如: 'ai_data' -> 提取'ai'作为source
     source = os.path.basename(directory_path).replace('_data', '')
     # 4. 递归遍历目标目录及其所有子目录,  注意: os.walk()返回 当前目录路径, 子目录列表, 文件列表.
-    for root, directories, files in os.walk(directory_path):
-        directories.sort()
-        files.sort()
+    for root, _, files in os.walk(directory_path):
         # 5. 遍历当前目录下的每个文件, 逐一处理.
         for file in files:
             # 5.1 构造文件的绝对路径  root + 文件名, 避免相对路径问题.
@@ -67,7 +64,7 @@ def load_documents_from_directory(directory_path):
                     # 5.3.1 根据文件扩展名获取对应的加载器 -> 创建加载器实例.
                     loader_class = document_loaders[file_extension]
                     # 5.3.2 实例化加载器.
-                    if file_extension in {'.txt', '.md'}:
+                    if file_extension == '.txt':
                         loader = loader_class(file_path, encoding='utf-8')  # txt文件强制使用utf-8编码
                     else:
                         loader = loader_class(file_path)
@@ -99,9 +96,9 @@ def load_documents_from_directory(directory_path):
 
 
 # todo 3.文档处理核心函数 -> 加载文档后进行分层切分(父块 + 子块): 返回带元数据的子块列表.
-def process_documents(directory_path, parent_chunk_size=conf.PARENT_CHUNK_SIZE,
-                     child_chunk_size=conf.CHILD_CHUNK_SIZE,
-                     chunk_overlap=conf.CHUNK_OVERLAP):
+def process_documents(directory_path, parent_chunk_size=config.PARENT_CHUNK_SIZE,
+                     child_chunk_size=config.CHILD_CHUNK_SIZE,
+                     chunk_overlap=config.CHUNK_OVERLAP):
     """
     加载文档并进行分层气氛: 先切成大粒度父块, 再将父块切成小粒度子块, 子块关联父块元数据.
     :param directory_path:  文档目录路径
@@ -184,6 +181,6 @@ if __name__ == '__main__':
     # print(f'前1个文档详情: {documents[0] if documents else "未加载到任何文档"}')
 
     # 4. 调用文档处理函数 -> 加载指定目录并切分文档.
-    chunks = process_documents('../data/ai_data', conf.PARENT_CHUNK_SIZE, conf.CHILD_CHUNK_SIZE, conf.CHUNK_OVERLAP)
+    chunks = process_documents('../data/ai_data', config.PARENT_CHUNK_SIZE, config.CHILD_CHUNK_SIZE, config.CHUNK_OVERLAP)
     print(f'切分完成的子块总数: {len(chunks)}')
     print(f'前1个子块详情: {chunks[0] if chunks else "未切分到任何子块"}')

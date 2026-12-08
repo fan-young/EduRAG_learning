@@ -98,6 +98,9 @@ class BM25Search:
             return cached_answer, False     # 这里的False意思是: 非新查询(命中缓存)
 
         # 走到这里, 说明: 缓存未命中, 需要从数据库中查询.
+        if self.bm25 is None or not self.original_questions:
+            self.logger.error('BM25模型 或 原始问题列表 未初始化')
+            return None, True
         try:
             # 3.对查询文本进行预处理 -> 分词, 和问题库预处理逻辑一致.
             query_tokens = preprocess_text(query)

@@ -6,11 +6,14 @@
 # todo 1.导包
 # 导入标准库
 import json
-import os
+import os, sys
 
 # 路径配置: 解决跨目录模块导入问题 -> 定位项目各层级目录.
 current_dir= os.path.dirname(os.path.abspath(__file__))   # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa\core
 rag_qa_path = os.path.dirname(current_dir)      # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa
+project_root = os.path.dirname(rag_qa_path)     # D:\workspace\ai_30_bj\integrated_qa_system
+# 将项目目录添加到系统路径中
+sys.path.insert(0, project_root)
 
 # 导入 PyTorch
 import torch
@@ -20,17 +23,19 @@ from base.logger import logger
 import numpy as np
 # 导入 Transformers 库
 from transformers import BertTokenizer, BertForSequenceClassification       # BERT分词器和序列分类模型.
-# Trainer、scikit-learn 只在训练/评估时使用，放在对应方法内按需导入，
-# 避免线上推理启动时加载整套科学计算训练依赖。
+# Trainer: 负责实际执行训练过程(用模型, 数据和 TrainingArguments的配置跑训练) -> 相当于 训练任务的执行者, 按照 TrainingArguments(说明书)具体干活
+# TrainingArguments: 负责定义训练的各种参数和配置(例如: 训练多久, 多大批次, 保存到哪等...) -> 相当于 训练任务的说明书,提前写好训练的各种规则和细节.
+from transformers import Trainer, TrainingArguments
+# 导入train_test_split
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report, confusion_matrix
 
 # todo 2.定义QueryClassifier类: 封装BERT查询分类的完整流程 -> 模型加载, 训练, 评估, 预测...
 class QueryClassifier:
     # todo 2.1 初始化方法: 配置模型路径, 加载分词器, 选择设备, 定义标签映射.
-    def __init__(self, model_path=None):
+    def __init__(self, model_path='../models/bert_query_classifier'):
         # 1. 存储模型路径: 用于后续加载或保存模型.
-        self.model_path = model_path or os.path.join(
-            rag_qa_path, 'models', 'bert_query_classifier'
-        )
+        self.model_path = model_path
         # 2. 加载BERT分词器: 将文本转换成模型可以理解的输入.
         # 2.1 拼接预训练BERT模型的本地路径.
         bert_path = os.path.join(rag_qa_path, 'models', 'bert-base-chinese')
@@ -70,10 +75,7 @@ class QueryClassifier:
         else:
             # 2. 若模型不存在, 初始化新模型
             # 参1: 模型路径,  参2: 二分类任务.
-            bert_path = os.path.join(rag_qa_path, 'models', 'bert-base-chinese')
-            self.model = BertForSequenceClassification.from_pretrained(
-                bert_path, num_labels=2
-            )
+            self.model = BertForSequenceClassification.from_pretrained("../models/bert-base-chinese", num_labels=2)
             # 将模型移到指定设备
             self.model.to(self.device)
             # 记录初始化模型的日志
@@ -138,9 +140,6 @@ class QueryClassifier:
         :param data_file: 数据集文件路径.
         :return: 无
         """
-        from sklearn.model_selection import train_test_split
-        from transformers import Trainer, TrainingArguments
-
         # 1. 检查数据集文件是否存在.
         if not os.path.exists(data_file):
             logger.error(f"数据集文件 {data_file} 不存在")
@@ -246,9 +245,6 @@ class QueryClassifier:
         :param texts:  待评估的文本列表
         :param labels: 文本对应的真实标签(数字形式)
         """
-        from sklearn.metrics import classification_report, confusion_matrix
-        from transformers import Trainer
-
         # 1. 对文本进行编码, 仅处理文本, 因为标签已经转换为数字了.
         encodings = self.tokenizer(
             texts,

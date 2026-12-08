@@ -3,12 +3,13 @@
 
 
 # todo 1.导包
-import os                                       # 导入路径处理模块.
+import sys, os                                  # 导入路径处理和系统配置.
 import time                                     # 导入 time 模块，用于计算时间
 
 from rag_qa.core.prompts import RAGPrompts                  # 导入RAG相关的提示模板 -> 定义大模型的输入和输出格式.
 from rag_qa.core.query_classifier import QueryClassifier    # 导入查询分类器 -> 判断用户问题属于通用知识还是专业咨询,意图识别
 from rag_qa.core.strategy_selector import StrategySelector  # 导入策略选择器 -> 专业咨询的情况下用哪种检索策略(例如:直接检索...)
+from rag_qa.core.vector_store import VectorStore            # 导入向量数据库对象 -> 存储和检索文档向量.
 
 
 # todo 2.配置项目路径 -> 确保程序能正确导入其它目录的模块.
@@ -16,11 +17,23 @@ from rag_qa.core.strategy_selector import StrategySelector  # 导入策略选择
 current_dir = os.path.dirname(os.path.abspath(__file__))        # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa\core
 # 2. 获取当前目录的上级目录.
 rag_qa_path = os.path.dirname(current_dir)                      # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa
+# 3. 将rag_qa目录添加到Python的模块搜索路径.
+sys.path.insert(0, rag_qa_path)
 # 4. 获取项目根目录.
 project_root = os.path.dirname(rag_qa_path)                     # D:\workspace\ai_30_bj\integrated_qa_system
+# 5. 将项目根目录添加到Python的模块搜索路径.
+sys.path.insert(0, project_root)
 
 from base.config import Config                  # 配置文件
 from base.logger import logger                  # 日志对象
+
+
+# 优化1: 新增导包内容.
+from transformers import BertTokenizer, BertModel
+local_model_path = r"D:\workspace\ai_30_bj\integrated_qa_system\rag_qa\models\bert-base-chinese"
+tokenizer = BertTokenizer.from_pretrained(local_model_path)
+model = BertModel.from_pretrained(local_model_path)
+from openai import OpenAI
 
 
 # 加载项目配置
@@ -30,13 +43,7 @@ conf = Config()
 # todo 3. 定义RAGSystem类 -> 封装RAG系统的完整流程, 即: 查询分类 -> 策略选择 -> 文档检索 -> 答案生成
 class RAGSystem:
     # todo 3.1 初始化方法 -> 创建RAG系统所需的核心组件 -> 向量库, 大模型, 分类器...
-    def __init__(
-        self,
-        vector_store,
-        llm,
-        query_classifier=None,
-        strategy_selector=None,
-    ):
+    def __init__(self, vector_store, llm):
         """
         函数作用: 初始化RAG系统
         :param vector_store: 向量数据库对象 -> 用于存储和检索文档, 提供相似性搜索功能.
@@ -52,16 +59,9 @@ class RAGSystem:
         # 4.1 拼接分类模型的路径.
         classifier_path = os.path.join(rag_qa_path, 'models', 'bert_query_classifier')
         # 4.2 创建查询分类器实例.
-        self.query_classifier = query_classifier or QueryClassifier(classifier_path)
+        self.query_classifier = QueryClassifier(classifier_path)
         # 5. 初始化策略选择器 -> 用于专业咨询的检索策略选择.
-        self.strategy_selector = strategy_selector or StrategySelector()
-
-    def _llm_text(self, prompt):
-        """执行一次中间 LLM 调用，并把流式或非流式结果统一为字符串。"""
-        result = self.llm(prompt)
-        if isinstance(result, str):
-            return result
-        return "".join(str(part) for part in result)
+        self.strategy_selector = StrategySelector()
 
 
     # todo 3.2 定义私有方法，使用假设文档进行检索（HyDE） -> 生成假设答案, 用假设答案检索相关文档.
@@ -77,9 +77,7 @@ class RAGSystem:
         hyde_prompt_template = RAGPrompts.hyde_prompt()  # 使用 template 后缀区分
         #  2.调用大语言模型生成假设答案
         try:
-            hypo_answer = self._llm_text(
-                hyde_prompt_template.format(query=query)
-            ).strip()
+            hypo_answer = self.llm(hyde_prompt_template.format(query=query)).strip()
             logger.info(f"HyDE 生成的假设答案: '{hypo_answer}'")
             # 3.使用假设答案进行检索，并返回检索结果
             #  注意：HyDE 通常只用于生成检索向量，不一定需要 rerank 这一步，但这里复用了
@@ -106,9 +104,7 @@ class RAGSystem:
         subquery_prompt_template = RAGPrompts.subquery_prompt()  # 使用 template 后缀区分
         try:
             #   调用大语言模型生成子查询列表
-            subqueries_text = self._llm_text(
-                subquery_prompt_template.format(query=query)
-            ).strip()
+            subqueries_text = self.llm(subquery_prompt_template.format(query=query)).strip()
             subqueries = [q.strip() for q in subqueries_text.split("\n") if q.strip()]
             logger.info(f"生成的子查询: {subqueries}")
             if not subqueries:
@@ -149,9 +145,7 @@ class RAGSystem:
         backtrack_prompt_template = RAGPrompts.backtracking_prompt()  # 使用 template 后缀区分
         try:
             #   调用大语言模型生成回溯问题
-            simplified_query = self._llm_text(
-                backtrack_prompt_template.format(query=query)
-            ).strip()
+            simplified_query = self.llm(backtrack_prompt_template.format(query=query)).strip()
             logger.info(f"生成的回溯问题: '{simplified_query}'")
             #   使用回溯问题进行检索，并返回检索结果
             return self.vector_store.hybrid_search_with_rerank(
@@ -178,13 +172,13 @@ class RAGSystem:
         # 2. 根据策略调用对应的检索方法. -> 获取候选文档列表.
         ranked_sub_chunks = []  # 初始化
         if strategy == "回溯问题检索":
-            ranked_sub_chunks = self._retrieve_with_backtracking(query, source_filter)
+            ranked_sub_chunks = self._retrieve_with_backtracking(query)
         elif strategy == "子查询检索":
-            ranked_sub_chunks = self._retrieve_with_subqueries(query, source_filter)  # 返回的是唯一文档列表
+            ranked_sub_chunks = self._retrieve_with_subqueries(query)  # 返回的是唯一文档列表
             # 注意：子查询返回的是已 rerank 过的父文档或子块列表，后续合并逻辑可能需要调整
             # 当前实现中，子查询返回的是初步检索（可能已rerank）的块，再进行合并
         elif strategy == "假设问题检索":
-            ranked_sub_chunks = self._retrieve_with_hyde(query, source_filter)
+            ranked_sub_chunks = self._retrieve_with_hyde(query)
         else:  # 默认或“直接检索”
             logger.info(f"使用直接检索策略 (查询: '{query}')")
             ranked_sub_chunks = self.vector_store.hybrid_search_with_rerank(
@@ -300,8 +294,6 @@ class RAGSystem:
 
 # todo 4.测试代码.
 if __name__ == '__main__':
-    from rag_qa.core.vector_store import VectorStore
-
     # 1. 实例化向量数据库.
     vector_store = VectorStore()
     # 2. 定义大语言模型调用函数.

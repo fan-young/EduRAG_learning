@@ -1,15 +1,26 @@
-"""中文问题文本预处理。"""
+# 该脚本用于: 文本预处理.
 
+# 导入分词库
 import jieba
+# 导入日志
+from base import logger
 
-from base.logger import logger
 
-
+# todo 1.定义文本预处理函数.
 def preprocess_text(text):
-    """将非空文本转为适合 BM25 的小写词元列表。"""
-    if not isinstance(text, str) or not text.strip():
-        logger.warning("文本预处理失败: 输入必须是非空字符串")
+    # 预处理文本
+    logger.info("开始预处理文本")
+    try:
+        # 分词并转换为小写
+        return jieba.lcut(text.lower())
+    except AttributeError as e:
+        # 记录预处理失败
+        logger.error(f"文本预处理失败: {e}")
+        # 返回空列表
         return []
 
-    words = jieba.lcut(text.lower().strip())
-    return [word.strip() for word in words if word.strip()]
+
+# todo 2.程序的主入口.
+if __name__ == '__main__':
+    # 1. 调用preprocess_text()函数, 测试.
+    pass

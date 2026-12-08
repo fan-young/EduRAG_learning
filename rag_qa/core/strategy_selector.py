@@ -11,21 +11,11 @@ from openai import OpenAI
 
 # todo 1. 定义StrategySelector类: 用于根据用户查询选择最合适的检索增强策略.
 class StrategySelector:
-    VALID_STRATEGIES = (
-        "直接检索",
-        "假设问题检索",
-        "子查询检索",
-        "回溯问题检索",
-    )
-
     # todo 1.1 初始化方法 -> 创建大模型客户端, 加载策略选择的提示模板.
-    def __init__(self, client=None, config_obj=config):
-        self.config = config_obj
+    def __init__(self):
         # 1. 初始化 OpenAI 客户端
-        self.client = client or OpenAI(
-            api_key=self.config.require_llm_api_key(),
-            base_url=self.config.DASHSCOPE_BASE_URL,
-        )
+        self.client = OpenAI(api_key=config.DASHSCOPE_API_KEY,
+                             base_url=config.DASHSCOPE_BASE_URL)
         # 2. 获取策略选择提示模板
         self.strategy_prompt_template = self._get_strategy_prompt()
 
@@ -39,7 +29,7 @@ class StrategySelector:
         try:
             # 1. 创建聊天完成请求 -> 调用大模型, 传入模型名称, 对话内容, 温度参数.
             completion = self.client.chat.completions.create(
-                model=self.config.LLM_MODEL,
+                model=config.LLM_MODEL,
                 messages=[
                     {"role": "system", "content": "你是一个有用的助手，能够根据用户输入的Prompt严格执行并返回可靠的结果"},
                     {"role": "user", "content": prompt},
@@ -106,13 +96,7 @@ class StrategySelector:
         :return: 字符串 -> 选中的检索策略名称 -> 例如: 直接检索, 子查询检索...
         """
         # 1. 格式化提示模板: 将用户查询填充到提示模板的query为止, 生成发给大模型的完整提示, 调用大模型获取策略.
-        raw_strategy = self.call_dashscope(
-            self.strategy_prompt_template.format(query=query)
-        ).strip()
-        strategy = next(
-            (item for item in self.VALID_STRATEGIES if item in raw_strategy),
-            "直接检索",
-        )
+        strategy = self.call_dashscope(self.strategy_prompt_template.format(query=query)).strip()
         # 2. 记录日志.
         logger.info(f"为查询 '{query}' 选择的检索策略：{strategy}")
         # 3. 返回选中的策略.

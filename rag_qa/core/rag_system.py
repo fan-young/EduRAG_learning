@@ -162,13 +162,13 @@ class RAGSystem:
         # 2. 根据策略调用对应的检索方法. -> 获取候选文档列表.
         ranked_sub_chunks = []  # 初始化
         if strategy == "回溯问题检索":
-            ranked_sub_chunks = self._retrieve_with_backtracking(query, source_filter)
+            ranked_sub_chunks = self._retrieve_with_backtracking(query)
         elif strategy == "子查询检索":
-            ranked_sub_chunks = self._retrieve_with_subqueries(query, source_filter)  # 返回的是唯一文档列表
+            ranked_sub_chunks = self._retrieve_with_subqueries(query)  # 返回的是唯一文档列表
             # 注意：子查询返回的是已 rerank 过的父文档或子块列表，后续合并逻辑可能需要调整
             # 当前实现中，子查询返回的是初步检索（可能已rerank）的块，再进行合并
         elif strategy == "假设问题检索":
-            ranked_sub_chunks = self._retrieve_with_hyde(query, source_filter)
+            ranked_sub_chunks = self._retrieve_with_hyde(query)
         else:  # 默认或“直接检索”
             logger.info(f"使用直接检索策略 (查询: '{query}')")
             ranked_sub_chunks = self.vector_store.hybrid_search_with_rerank(
@@ -206,7 +206,6 @@ class RAGSystem:
             # 3.1 构造LLM提示: 通用知识无需上下文, 仅传入: 问题 和 客服电话.
             prompt_input = self.rag_prompt.format(
                 context="",         # 通用知识无上下文
-                history="",
                 question=query,    # 用户录入的要查询的问题
                 phone=conf.CUSTOMER_SERVICE_PHONE       # 配置中的客服电话
             )
@@ -249,7 +248,6 @@ class RAGSystem:
         # 4.4 构建LLM提示: 拼接: 上下文文本, 问题, 客服电话.
         prompt_input = self.rag_prompt.format(
             context=context,
-            history="",
             question=query,
             phone=conf.CUSTOMER_SERVICE_PHONE
         )
