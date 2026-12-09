@@ -97,12 +97,12 @@ class RAGPrompts:
 if __name__ == '__main__':
     # 测试1: 基础RAG回答模版 -> 直接检索.
     # 1. 创建 RAG 提示模板类的实例
-    rag_prompt = RAGPrompts.rag_prompt()
-    # 2. 测试RAG基础模板.
-    result = rag_prompt.format(context="黑马程序员是一家IT培训结构,主打Python,AI等课程", question="这家机构的名字叫什么?", phone="13112345678")
-    # 3. 打印结果
-    print(result)
-    print('♥️' * 30)
+    # rag_prompt = RAGPrompts.rag_prompt()
+    # # 2. 测试RAG基础模板.
+    # result = rag_prompt.format(context="黑马程序员是一家IT培训结构,主打Python,AI等课程", question="这家机构的名字叫什么?", phone="13112345678")
+    # # 3. 打印结果
+    # print(result)
+    # print('♥️' * 30)
 
     # 测试2: HyDE假设答案.
     # 1. 创建 HyDE 提示模板类的实例

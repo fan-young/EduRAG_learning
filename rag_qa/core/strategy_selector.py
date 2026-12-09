@@ -1,4 +1,9 @@
 # 该脚本用于: 检索策略选择器.
+import os, sys
+current_dir = os.path.dirname(os.path.abspath(__file__))
+rag_qa_path = os.path.dirname(current_dir)
+project_root = os.path.dirname(rag_qa_path)
+sys.path.insert(0, project_root)
 
 # 导入 LangChain 提示模板
 from langchain_core.prompts import PromptTemplate
@@ -37,7 +42,8 @@ class StrategySelector:
                 temperature=0.1
             )
             # 2. 返回完成结果 -> 如果有结果, 返回第1个回答的内容, 否则返回默认策略.
-            return completion.choices[0].message.content if completion.choices else "直接检索"
+            content = completion.choices[0].message.content if completion.choices else None
+            return content if content else "直接检索"
         except Exception as e:
             # 3. 异常处理.
             # 记录 API 调用失败
@@ -48,8 +54,8 @@ class StrategySelector:
     # todo 1.3 获取策略选择提示模板 -> 定义引导大模型选择策略的固定格式文本.
     def _get_strategy_prompt(self):
         #   定义私有方法，获取策略选择 Prompt 模板
-        return PromptTemplate(
-            template="""
+        return PromptTemplate.from_template(
+            """
             你是一个智能助手，负责分析用户查询 {query}，并从以下四种检索增强策略中选择一个最适合的策略，直接返回策略名称，不需要解释过程。
 
             以下是几种检索增强策略及其适用场景：
@@ -83,8 +89,6 @@ class StrategySelector:
 
             根据用户查询 {query}，直接返回最适合的策略名称，例如 "直接检索"。不要输出任何分析过程或其他内容。
             """
-            ,
-            input_variables=["query"],
         )
 
 

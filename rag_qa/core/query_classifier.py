@@ -33,8 +33,10 @@ from sklearn.metrics import classification_report, confusion_matrix
 # todo 2.定义QueryClassifier类: 封装BERT查询分类的完整流程 -> 模型加载, 训练, 评估, 预测...
 class QueryClassifier:
     # todo 2.1 初始化方法: 配置模型路径, 加载分词器, 选择设备, 定义标签映射.
-    def __init__(self, model_path='../models/bert_query_classifier'):
+    def __init__(self, model_path=None):
         # 1. 存储模型路径: 用于后续加载或保存模型.
+        if model_path is None:
+            model_path = os.path.join(rag_qa_path, 'models', 'bert_query_classifier')
         self.model_path = model_path
         # 2. 加载BERT分词器: 将文本转换成模型可以理解的输入.
         # 2.1 拼接预训练BERT模型的本地路径.
@@ -46,8 +48,12 @@ class QueryClassifier:
         self.model = None
 
         # 4. 选择模型运行设备.
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-
+        if torch.cuda.is_available():
+            self.device = torch.device('cuda')
+        elif torch.backends.mps.is_available():
+            self.device = torch.device('mps')   # Mac M系列芯片的GPU加速
+        else:
+            self.device = torch.device('cpu')
         # 5. 记录日志.
         logger.info(f'使用设备: {self.device}')
 
@@ -69,22 +75,14 @@ class QueryClassifier:
             # 加载预训练模型
             self.model = BertForSequenceClassification.from_pretrained(self.model_path)
             # 将模型移到指定设备
-            self.model.to(self.device)
+            self.model.to(self.device) # type: ignore[arg-type]
             # 记录加载成功的日志
             logger.info(f"加载模型: {self.model_path}")
-        else:
-            # 2. 若模型不存在, 初始化新模型
-            # 参1: 模型路径,  参2: 二分类任务.
-            self.model = BertForSequenceClassification.from_pretrained("../models/bert-base-chinese", num_labels=2)
-            # 将模型移到指定设备
-            self.model.to(self.device)
-            # 记录初始化模型的日志
-            logger.info("初始化新 BERT 模型")
 
 
     # todo 2.3 保存模型的方法 -> 将训练好的模型和分词器存储到本地.
     def save_model(self):
-        self.model.save_pretrained(self.model_path)
+        self.model.save_pretrained(self.model_path) # type: ignore[arg-type]
         self.tokenizer.save_pretrained(self.model_path)
         logger.info(f"保存模型至: {self.model_path}")
 
@@ -202,7 +200,7 @@ class QueryClassifier:
         # 8. 初始化 Trainer: 封装模型, 训练参数, 数据集, 评估指标计算方法.
         trainer = Trainer(
             # 传入要训练的模型实例
-            model=self.model,
+            model=self.model, # type: ignore[arg-type]
             # 传入上面定义的训练参数配置
             args=training_args,
             # 传入训练数据集
@@ -258,7 +256,7 @@ class QueryClassifier:
         dataset = self.create_dataset(encodings, labels)
 
         # 3. 使用Trainer进行预测.
-        trainer = Trainer(model=self.model)
+        trainer = Trainer(model=self.model) # type: ignore[arg-type]
         predictions = trainer.predict(dataset)
 
         # 4. 解析预测结果: 取logits最大值对应的索引作为预测结果.
@@ -323,7 +321,7 @@ if __name__ == '__main__':
     query_classify = QueryClassifier()
 
     # 2. 训练模型
-    # data_file = '../classify_data/model_generic_5000.json'
+    # data_file = os.path.join(rag_qa_path, 'classify_data', 'model_generic_5000.json')
     # query_classify.train_model(data_file)
 
     # 3. 示例预测: 对查询'AI的课程大纲是什么'进行分类
