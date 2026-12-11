@@ -5,12 +5,6 @@
 import sys, os                                  # 导入路径处理和系统配置.
 import time                                     # 导入 time 模块，用于计算时间
 
-from rag_qa.core.prompts import RAGPrompts                  # 导入RAG相关的提示模板 -> 定义大模型的输入和输出格式.
-from rag_qa.core.query_classifier import QueryClassifier    # 导入查询分类器 -> 判断用户问题属于通用知识还是专业咨询,意图识别
-from rag_qa.core.strategy_selector import StrategySelector  # 导入策略选择器 -> 专业咨询的情况下用哪种检索策略(例如:直接检索...)
-from rag_qa.core.vector_store import VectorStore            # 导入向量数据库对象 -> 存储和检索文档向量.
-
-
 # todo 2.配置项目路径 -> 确保程序能正确导入其它目录的模块.
 # 1. 获取当前文件的目录的绝对路径.
 current_dir = os.path.dirname(os.path.abspath(__file__))        # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa\core
@@ -23,11 +17,16 @@ project_root = os.path.dirname(rag_qa_path)                     # D:\workspace\a
 # 5. 将项目根目录添加到Python的模块搜索路径.
 sys.path.insert(0, project_root)
 
-from base.config import Config                  # 配置文件
+from rag_qa.core.prompts import RAGPrompts                  # 导入RAG相关的提示模板 -> 定义大模型的输入和输出格式.
+from rag_qa.core.query_classifier import QueryClassifier    # 导入查询分类器 -> 判断用户问题属于通用知识还是专业咨询,意图识别
+from rag_qa.core.strategy_selector import StrategySelector  # 导入策略选择器 -> 专业咨询的情况下用哪种检索策略(例如:直接检索...)
+from rag_qa.core.vector_store import VectorStore            # 导入向量数据库对象 -> 存储和检索文档向量.
+
+from base.config import config                  # 配置文件
 from base.logger import logger                  # 日志对象
 
 # 加载项目配置
-conf = Config()
+
 
 
 # todo 3. 定义RAGSystem类 -> 封装RAG系统的完整流程, 即: 查询分类 -> 策略选择 -> 文档检索 -> 答案生成
@@ -73,7 +72,7 @@ class RAGSystem:
             #  注意：HyDE 通常只用于生成检索向量，不一定需要 rerank 这一步，但这里复用了
             return self.vector_store.hybrid_search_with_rerank(
                 hypo_answer,                    # 检索关键词: 生成的假设答案.
-                k=conf.RETRIEVAL_K,             # 使用 K 而非 M
+                k=config.RETRIEVAL_K,             # 使用 K 而非 M
                 source_filter=source_filter     # 应用来源过滤条件.
             )
         except Exception as e:
@@ -108,7 +107,7 @@ class RAGSystem:
                 #   使用子查询进行检索，并将结果添加到列表中
                 #   这里对每个子查询都执行了 hybrid search + rerank，开销可能较大
                 docs = self.vector_store.hybrid_search_with_rerank(
-                    sub_q, k=conf.RETRIEVAL_K, source_filter=source_filter  # 应用来源过滤条件  # 使用 K
+                    sub_q, k=config.RETRIEVAL_K, source_filter=source_filter  # 应用来源过滤条件  # 使用 K
                 )
                 all_docs.extend(docs)
                 logger.info(f"子查询 '{sub_q}' 检索到 {len(docs)} 个文档")
@@ -139,7 +138,7 @@ class RAGSystem:
             logger.info(f"生成的回溯问题: '{simplified_query}'")
             #   使用回溯问题进行检索，并返回检索结果
             return self.vector_store.hybrid_search_with_rerank(
-                simplified_query, k=conf.RETRIEVAL_K, source_filter=source_filter  # 使用 K
+                simplified_query, k=config.RETRIEVAL_K, source_filter=source_filter  # 使用 K
             )
         except Exception as e:
             logger.error(f"回溯问题策略执行失败: {e}")
@@ -172,12 +171,12 @@ class RAGSystem:
         else:  # 默认或“直接检索”
             logger.info(f"使用直接检索策略 (查询: '{query}')")
             ranked_sub_chunks = self.vector_store.hybrid_search_with_rerank(
-                query, k=conf.RETRIEVAL_K, source_filter=source_filter
+                query, k=config.RETRIEVAL_K, source_filter=source_filter
             )  # 注意 hybrid_search_with_rerank 返回的是 rerank 后的父文档
 
         # 3. 选择最终上下文文档, 截取前conf.CANDIDATE_M个文档(控制上下文长度, 避免LLM输入超限)
         logger.info(f"策略 {strategy} 检索到 {len(ranked_sub_chunks)} 个候选文档")
-        final_context_docs = ranked_sub_chunks[: conf.CANDIDATE_M]      # 截取前 conf.CANDIDATE_M 个文档
+        final_context_docs = ranked_sub_chunks[: config.CANDIDATE_M]      # 截取前 conf.CANDIDATE_M 个文档
         logger.info(f"最终选取 {len(final_context_docs)} 个文档作为上下文")
 
         # 4. 返回最终的上下文文档
@@ -207,7 +206,8 @@ class RAGSystem:
             prompt_input = self.rag_prompt.format(
                 context="",         # 通用知识无上下文
                 question=query,    # 用户录入的要查询的问题
-                phone=conf.CUSTOMER_SERVICE_PHONE       # 配置中的客服电话
+                phone=config.CUSTOMER_SERVICE_PHONE,       # 配置中的客服电话
+                history=""         # 通用知识无历史对话
             )
 
             try:
@@ -216,7 +216,7 @@ class RAGSystem:
             except Exception as e:
                 # 3.3 处理异常: LLM调用失败是, 返回包含客服电话的错误提示.
                 logger.error(f'直接调用LLM失败: {e}')
-                answer = f"抱歉,处理您的通用知识问题时出错,请联系人工客服: {conf.CUSTOMER_SERVICE_PHONE}"
+                answer = f"抱歉,处理您的通用知识问题时出错,请联系人工客服: {config.CUSTOMER_SERVICE_PHONE}"
 
             # 3.4 记录通用知识查询的处理结果 -> 耗时, 查询内容.
             processing_time = time.time() - start_time
@@ -249,7 +249,8 @@ class RAGSystem:
         prompt_input = self.rag_prompt.format(
             context=context,
             question=query,
-            phone=conf.CUSTOMER_SERVICE_PHONE
+            phone=config.CUSTOMER_SERVICE_PHONE,
+            history=""  # 暂时不考虑历史对话, 可扩展
         )
 
         try:
@@ -258,7 +259,7 @@ class RAGSystem:
         except Exception as e:
             # 4.6 处理异常: LLM调用失败是, 返回包含客服电话的错误提示.
             logger.error(f'直接调用LLM失败: {e}')
-            answer = f"抱歉,处理您的 专业咨询 问题时出错,请联系人工客服: {conf.CUSTOMER_SERVICE_PHONE}"
+            answer = f"抱歉,处理您的 专业咨询 问题时出错,请联系人工客服: {config.CUSTOMER_SERVICE_PHONE}"
 
         # 4.7 记录 专业咨询 查询的处理结果 -> 耗时, 查询内容.
         processing_time = time.time() - start_time

@@ -2,7 +2,20 @@
 
 import os
 import sys
-from base.config import config as conf
+
+# todo 2.配置项目路径 -> 确保程序能正确导入其它目录的模块.
+# 1. 获取当前文件的目录的绝对路径.
+current_dir = os.path.dirname(os.path.abspath(__file__))        # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa\core
+# 2. 获取当前目录的上级目录.
+rag_qa_path = os.path.dirname(current_dir)                      # D:\workspace\ai_30_bj\integrated_qa_system\rag_qa
+# 3. 将rag_qa目录添加到Python的模块搜索路径.
+sys.path.insert(0, rag_qa_path)
+# 4. 获取项目根目录.
+project_root = os.path.dirname(rag_qa_path)                     # D:\workspace\ai_30_bj\integrated_qa_system
+# 5. 将项目根目录添加到Python的模块搜索路径.
+sys.path.insert(0, project_root)
+
+from base.config import config
 from base.logger import logger
 from rag_qa.core.document_processor import process_documents  # 导入处理文档的函数
 from rag_qa.core.vector_store import VectorStore              # 向量存储和检索
@@ -21,13 +34,13 @@ def main(query_mode=True, directory_path=None):
     :return: 无
     """
 
-    directory_path = directory_path or conf.DATA_DIR
+    directory_path = directory_path or config.DATA_DIR
     client = None
     if query_mode:
         try:
             client = OpenAI(
-                api_key=conf.require_llm_api_key(),
-                base_url=conf.DASHSCOPE_BASE_URL,
+                api_key=config.DASHSCOPE_API_KEY,
+                base_url=config.DASHSCOPE_BASE_URL,
             )
         except Exception as e:
             logger.error(f"初始化 OpenAI 客户端失败 (请检查 API Key 和 Base URL): {e}")
@@ -42,7 +55,7 @@ def main(query_mode=True, directory_path=None):
             return f"错误: LLM客户端不可用"
         try:
             completion = client.chat.completions.create(
-                model=conf.LLM_MODEL,
+                model=config.LLM_MODEL,
                 messages=[
                     {"role": "system", "content": "你是一个有用的助手."},
                     {"role": "user", "content": prompt},
@@ -62,10 +75,10 @@ def main(query_mode=True, directory_path=None):
     # 3. 初始化 VectorStore向量数据库 -> 连接Milvus服务, 用于存储和检索向量文档.
     try:
         vector_store = VectorStore(
-            collection_name=conf.MILVUS_COLLECTION_NAME,
-            host=conf.MILVUS_HOST,
-            port=conf.MILVUS_PORT,
-            database=conf.MILVUS_DATABASE_NAME,
+            collection_name=config.MILVUS_COLLECTION_NAME,
+            host=config.MILVUS_HOST,
+            port=config.MILVUS_PORT,
+            database=config.MILVUS_DATABASE_NAME,
         )
     except Exception as e:
         logger.error(f"初始化 VectorStore 失败 (请检查 Milvus 连接配置): {e}")
@@ -78,16 +91,16 @@ def main(query_mode=True, directory_path=None):
         # --- 数据处理模式 ---
         logger.info("进入数据处理模式...")
         total_chunks_added = 0
-        for source_dir in conf.VALID_SOURCES:
+        for source_dir in config.VALID_SOURCES:
             dir_path = os.path.join(directory_path, f"{source_dir}_data")
             if os.path.exists(dir_path):
                 logger.info(f"开始处理目录: {dir_path}")
                 try:
                     chunks = process_documents(
                         dir_path,
-                        conf.PARENT_CHUNK_SIZE,
-                        conf.CHILD_CHUNK_SIZE,
-                        conf.CHUNK_OVERLAP,
+                        config.PARENT_CHUNK_SIZE,
+                        config.CHILD_CHUNK_SIZE,
+                        config.CHUNK_OVERLAP,
                     )
                     if chunks:
                         vector_store.add_documents(chunks)
@@ -114,7 +127,7 @@ def main(query_mode=True, directory_path=None):
              print("错误：无法初始化 RAG 系统，无法进入查询模式。")
              return
 
-        valid_sources = conf.VALID_SOURCES
+        valid_sources = config.VALID_SOURCES
         print("\n欢迎使用 EduRAG 交互式查询系统！")
         print(f"支持的学科类别：{valid_sources}")
         print("输入您的问题，或输入 'exit' 退出。")
@@ -162,7 +175,7 @@ if __name__ == "__main__":
     # 2. 添加数据处理模式参数.    --data-processing -> 意思是: 进入数据处理模式.
     parser.add_argument('--data-processing', action='store_true', help='Run in data processing mode instead of query mode.')
     # 3. 添加数据目录参数. --data-dir -> 含义: 指定数据目录.
-    parser.add_argument('--data-dir', type=str, default=conf.DATA_DIR, help='Path to the data directory.')
+    parser.add_argument('--data-dir', type=str, default=config.DATA_DIR, help='Path to the data directory.')
     # 4. 解析命令行参数.
     args = parser.parse_args()
     # 5. 根据参数调用main函数 -> query_mode为False表示数据处理模式, 否则为查询模式.

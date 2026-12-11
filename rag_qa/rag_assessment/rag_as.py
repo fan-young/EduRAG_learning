@@ -4,10 +4,6 @@
 #   检索部分: 上下文召回率(召回), 上下文精确率(准确).
 
 # todo 1.导包
-from base.scipy_compat import enable_scipy_propack_compat
-
-enable_scipy_propack_compat()
-
 from ragas import evaluate          # 导入ragas库的evaluate函数，用于执行RAG评估
 from ragas.metrics import (         # 导入ragas的评估指标，包括忠实度、答案相关性、上下文相关性和上下文召回率
     faithfulness,           # 忠实度
